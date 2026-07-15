@@ -1,0 +1,47 @@
+name: Free RDP with Tailscale
+
+on: 
+  workflow_dispatch:  # শুধুমাত্র ম্যানুয়ালি রান করার জন্য
+
+jobs:
+  rdp-server:
+    runs-on: windows-latest
+    timeout-minutes: 360  # ৬ ঘণ্টা পর自動 বন্ধ হয়ে যাবে [citation:1]
+    steps:
+      # ধাপ ১: উইন্ডোজ আরডিপি সক্রিয় করা
+      - name: Enable RDP & Configure Firewall
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 0 -Force
+          netsh advfirewall firewall add rule name="RDP-Port" dir=in action=allow protocol=TCP localport=3389
+          
+      # ধাপ ২: একটি ব্যবহারকারী তৈরি করা (পাসওয়ার্ড পরিবর্তন করুন)
+      - name: Create RDP User
+        run: |
+          $password = ConvertTo-SecureString "YourStrong@Password123" -AsPlainText -Force
+          New-LocalUser -Name "rdpuser" -Password $password -FullName "RDP User" -AccountNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "rdpuser"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "rdpuser"
+          Write-Host "Username: rdpuser"
+          Write-Host "Password: YourStrong@Password123"
+          
+      # ধাপ ৩: Tailscale ইনস্টল ও কানেক্ট করা
+      - name: Install and Connect Tailscale
+        run: |
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe" -OutFile "tailscale-setup.exe"
+          Start-Process -Wait -FilePath .\tailscale-setup.exe -ArgumentList "/quiet"
+          & "C:\Program Files\Tailscale\tailscale.exe" up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=github-rdp
+          $tailscale_ip = & "C:\Program Files\Tailscale\tailscale.exe" ip -4
+          Write-Host "TAILSCALE_IP=$tailscale_ip" >> $env:GITHUB_ENV
+          
+      # ধাপ ৪: কানেকশন ডিটেইলস দেখানো ও রানার চালু রাখা
+      - name: Show Connection Details
+        run: |
+          Write-Host "====================================="
+          Write-Host "✅ RDP IS READY! ✅"
+          Write-Host "👉 IP Address: $env:TAILSCALE_IP"
+          Write-Host "👉 Username   : rdpuser"
+          Write-Host "👉 Password   : YourStrong@Password123"
+          Write-Host "====================================="
+          Write-Host "Session will remain active for 6 hours."
+          while ($true) { Start-Sleep -Seconds 3600 }
